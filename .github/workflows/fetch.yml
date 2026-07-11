@@ -1,0 +1,43 @@
+name: 每日抓取A股板块资金流
+
+on:
+  schedule:
+    # GitHub用UTC时间: 07:15 UTC = 北京 15:15 (收盘后)
+    - cron: "15 7 * * 1-5"
+    # 如需午盘版, 取消下一行注释: 03:40 UTC = 北京 11:40
+    # - cron: "40 3 * * 1-5"
+  workflow_dispatch: {}   # 允许在网页上手动触发(测试用)
+
+permissions:
+  contents: write
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 安装依赖
+        run: pip install requests
+
+      - name: 判断场次并抓取
+        run: |
+          HOUR_BJ=$(TZ=Asia/Shanghai date +%H)
+          if [ "$HOUR_BJ" -lt 13 ]; then SESSION="午盘"; else SESSION="收盘"; fi
+          echo "北京时间${HOUR_BJ}点, 场次: $SESSION"
+          python fetch_eastmoney.py --session "$SESSION" --dump data_latest.json
+
+      - name: 提交数据文件
+        run: |
+          git config user.name "auto-fetch-bot"
+          git config user.email "bot@users.noreply.github.com"
+          DATE_BJ=$(TZ=Asia/Shanghai date +%F)
+          mkdir -p archive
+          cp data_latest.json "archive/${DATE_BJ}.json"
+          git add data_latest.json archive/
+          git commit -m "数据更新 ${DATE_BJ}" || echo "无变化, 跳过提交"
+          git push
